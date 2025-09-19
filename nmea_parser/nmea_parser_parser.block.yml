@@ -1,0 +1,15 @@
+id: message_parser
+label: Parser
+category: '[custom]'
+file_format: 1
+flags: ''
+templates:
+  imports: import nmea_parser.parser as nmea_parser_block
+  make: nmea_parser_block.blk()
+parameters: []
+inputs:
+  - id: msg_in
+    domain: Float
+outputs:
+  - id: msg_out
+    domain: message
