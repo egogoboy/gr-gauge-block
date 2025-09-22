@@ -8,8 +8,8 @@ templates:
   make: nmea_parser_block.blk()
 parameters: []
 inputs:
-  - id: msg_in
-    domain: Float
+  - id: "0"
+    domain: u8
 outputs:
   - id: msg_out
     domain: message
