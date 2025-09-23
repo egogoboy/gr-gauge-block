@@ -5,7 +5,7 @@ file_format: 1
 flags: ''
 templates:
   imports: import nmea_parser.parser as nmea_parser_block
-  make: nmea_parser_block.blk()
+  make: nmea_parser_block.blk(${msg_delay})
 parameters:
   - id: msg_delay
     name: Message delay

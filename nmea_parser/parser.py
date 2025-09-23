@@ -88,7 +88,7 @@ class blk(gr.sync_block):
                         )
 
                     self.message_port_pub(pmt.intern('msg_out'), pmt_dict)
-                time.sleep(0.1)
+                time.sleep(self.msg_delay)
 
             except pynmea2.ParseError:
                 continue
