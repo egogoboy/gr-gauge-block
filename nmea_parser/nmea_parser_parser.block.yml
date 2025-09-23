@@ -6,7 +6,13 @@ flags: ''
 templates:
   imports: import nmea_parser.parser as nmea_parser_block
   make: nmea_parser_block.blk()
-parameters: []
+parameters:
+  - id: msg_delay
+    name: Message delay
+    type: float
+    default: 0.0
+    unit: seconds
+    tooltip: Delay between published messages
 inputs:
   - id: "0"
     domain: u8

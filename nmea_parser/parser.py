@@ -2,12 +2,13 @@ import pmt
 import queue
 import threading
 import numpy as np
+import time
 from gnuradio import gr
 import pynmea2
 
 
 class blk(gr.sync_block):
-    def __init__(self):
+    def __init__(self, msg_delay=0.0):
         gr.sync_block.__init__(
             self,
             name="Parser",
@@ -30,6 +31,8 @@ class blk(gr.sync_block):
             target=self.parse_queue,
             daemon=True
         )
+
+        self.msg_delay = msg_delay
         self.parser_thread.start()
 
     # GNU Radio будет вызывать этот метод при поступлении байтов
@@ -85,6 +88,7 @@ class blk(gr.sync_block):
                         )
 
                     self.message_port_pub(pmt.intern('msg_out'), pmt_dict)
+                time.sleep(0.1)
 
             except pynmea2.ParseError:
                 continue
