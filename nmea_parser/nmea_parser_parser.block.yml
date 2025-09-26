@@ -17,5 +17,5 @@ inputs:
   - id: "0"
     domain: u8
 outputs:
-  - id: msg_out
-    domain: message
+  - id: "0"
+    domain: u8

@@ -1,100 +1,134 @@
-import pmt
-import queue
-import threading
 import numpy as np
 import time
-from gnuradio import gr
 import pynmea2
-
+from gnuradio import gr
 
 class blk(gr.sync_block):
+    """
+    NMEA Parser Block
+    Вход: поток байт
+    Выход: поток байт
+    """
     def __init__(self, msg_delay=0.0):
         gr.sync_block.__init__(
             self,
             name="Parser",
-            in_sig=[np.uint8],   # потоковый вход байтов
-            out_sig=None         # нет потокового выхода
+            in_sig=[np.uint8],
+            out_sig=[np.uint8]
         )
 
-        print("[PARSER] Start work")
-
-        # Буфер для накопления текста из байтового потока
         self.buffer = ""
-        self.q = queue.Queue()
-
-        # Только выходной message-порт
-        self.message_port_register_out(pmt.intern("msg_out"))
-
-        # Флаг и поток парсера
-        self.running = True
-        self.parser_thread = threading.Thread(
-            target=self.parse_queue,
-            daemon=True
-        )
-
         self.msg_delay = msg_delay
-        self.parser_thread.start()
 
-    # GNU Radio будет вызывать этот метод при поступлении байтов
+        # Текущий объединённый пакет по timestamp
+        self.current_ts = None
+        self.current_record = {}
+
     def work(self, input_items, output_items):
-        data = bytes(input_items[0])  # превращаем numpy.uint8[] в bytes
-        self.buffer += data.decode(errors="ignore")
+        in_bytes = bytes(input_items[0])
+        self.buffer += in_bytes.decode(errors="ignore")
+        out_buf = bytearray()
 
-        # Вычленяем целые строки
         while "\n" in self.buffer:
             line, self.buffer = self.buffer.split("\n", 1)
             line = line.strip()
-            if line:
-                self.q.put(line)
-
-        return len(input_items[0])
-
-    # Поток-парсер
-    def parse_queue(self):
-        while self.running:
-            try:
-                line = self.q.get(timeout=0.1)
-            except queue.Empty:
+            if not line:
                 continue
 
-            try:
+            d = self.parse_line(line)
+            if not d:
+                continue
+
+            ts = d.get("time")
+            if ts is None:
+                continue
+
+            # первый пакет
+            if self.current_ts is None:
+                self.current_ts = ts
+                self.current_record = {}
+
+            # если timestamp сменился — формируем старый пакет
+            if ts != self.current_ts:
+                record_bytes = self.build_record(self.current_record)
+                out_buf.extend(record_bytes)
+                self.current_ts = ts
+                self.current_record = {}
+
+            self.current_record.update(d)
+
+        # выдаём всё, что накопилось
+        n_output = min(len(output_items[0]), len(out_buf))
+        output_items[0][:n_output] = np.frombuffer(out_buf[:n_output], dtype=np.uint8)
+
+        # задержка, если задана
+        if self.msg_delay > 0:
+            time.sleep(self.msg_delay)
+
+        return n_output
+
+    def parse_line(self, line):
+        d = {}
+        try:
+            if line.startswith('$PNVGIMU'):
                 fields = line.split(',')
-                d = {
-                    'time': fields[0] if len(fields) > 0 else "",
-                    'lat': fields[1] if len(fields) > 1 else "",
-                    'lon': fields[3] if len(fields) > 3 else "",
-                    'alt': fields[5] if len(fields) > 5 else "",
-                    'sog': fields[6] if len(fields) > 6 else "",
-                    'cog': fields[7] if len(fields) > 7 else "",
-                    'vx': fields[8] if len(fields) > 8 else "",
-                    'vy': fields[9] if len(fields) > 9 else "",
-                    'pitch': fields[10] if len(fields) > 10 else "",
-                    'roll': fields[11] if len(fields) > 11 else "",
-                    'yaw': fields[12] if len(fields) > 12 else ""
-                }
+                if len(fields) >= 4:
+                    d['time'] = fields[1]
+                    d['roll'] = float(fields[2])
+                    d['pitch'] = float(fields[3])
+                if len(fields) >= 5:
+                    d['yaw'] = float(fields[4])
+            else:
+                msg = pynmea2.parse(line)
+                if isinstance(msg, pynmea2.types.talker.GGA):
+                    d = {
+                        'time': str(msg.timestamp),
+                        'lat': msg.latitude,
+                        'lon': msg.longitude,
+                        'alt': msg.altitude,
+                        'fix': msg.gps_qual
+                    }
+                elif isinstance(msg, pynmea2.types.talker.RMC):
+                    d = {
+                        'time': str(msg.timestamp),
+                        'lat': msg.latitude,
+                        'lon': msg.longitude,
+                        'speed': msg.spd_over_grnd,
+                        'course': msg.true_course,
+                        'valid': 1 if msg.status == 'A' else 0
+                    }
+        except pynmea2.ParseError:
+            return {}
 
-                if d:
-                    pmt_dict = pmt.make_dict()
-                    for k, v in d.items():
-                        if isinstance(v, (int, float)):
-                            val_pmt = pmt.from_double(float(v))
-                        elif isinstance(v, str):
-                            val_pmt = pmt.intern(v)
-                        else:
-                            val_pmt = pmt.to_pmt(v)
+        return d
 
-                        pmt_dict = pmt.dict_add(
-                            pmt_dict, pmt.intern(k), val_pmt
-                        )
+    def build_record(self, record):
+        if not record:
+            return b""
 
-                    self.message_port_pub(pmt.intern('msg_out'), pmt_dict)
-                time.sleep(self.msg_delay)
+        unix_time = int(time.time() * 1000)
 
-            except pynmea2.ParseError:
-                continue
+        lat = record.get('lat', 0) 
+        lon = record.get('lon', 0)
 
-    def stop(self):
-        self.running = False
-        self.parser_thread.join()
-        print("[PARSER] Stop work")
-        return super().stop()
+        ns = "N" if lat >= 0 else "S"
+        ew = "E" if lon >= 0 else "W"
+
+        fields = [
+            unix_time,
+            lat,
+            ns,
+            lon,
+            ew,
+            record.get('alt', 0),
+            record.get('speed', 0),
+            record.get('course', 0),
+            record.get('vx', 0),
+            record.get('vy', 0),
+            record.get('pitch', 0),
+            record.get('roll', 0),
+            record.get('yaw', 0),
+            record.get('valid', 0)
+        ]
+        record_str = ",".join(map(str, fields)) + "\n"
+        return record_str.encode('utf-8')
