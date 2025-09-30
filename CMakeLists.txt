@@ -10,11 +10,11 @@ message(STATUS "GRC install dir: ${Gnuradio_GRC_INSTALL_DIR}")
 message(STATUS "Python dir: ${Gnuradio_PYTHON_DIR}")
 
 install(
-    FILES nmea_parser/nmea_parser_parser.block.yml
+    FILES gauge_block/gauge_block_gauge.block.yml
     DESTINATION /usr/share/gnuradio/grc/blocks
 )
 
 install(
-    FILES nmea_parser/nmea_parser_parser.block.yml
+    FILES gauge_block/gauge_block_gauge.block.yml
     DESTINATION /usr/local/share/gnuradio/grc/blocks
 )
